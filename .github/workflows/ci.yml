@@ -1,0 +1,53 @@
+name: Lean 4 Verification CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install elan and pinned Lean 4 toolchain
+        run: |
+          curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+
+      - name: Verify Lean version matches lean-toolchain
+        run: |
+          cat lean-toolchain
+          lean --version
+
+      - name: Build library and run compile-time `#audit_axioms` gate
+        run: lake build
+
+      - name: Run portfolio-audit executable
+        run: lake exe portfolio-audit
+
+      - name: Static source check (zero sorry, admit, native_decide, or custom axiom)
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          lean_files = [p for p in pathlib.Path(".").rglob("*.lean") if ".lake" not in p.parts]
+          errors = []
+          for p in sorted(lean_files):
+              text = p.read_text(encoding="utf-8")
+              # Single-pass strip of block comments, string literals, and line comments
+              token_re = re.compile(r'/-[\s\S]*?-/|"(?:\\.|[^"\\])*"|--[^\n]*')
+              clean = token_re.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+              for lineno, line in enumerate(clean.splitlines(), start=1):
+                  if re.search(r"\b(sorry|admit|native_decide)\b", line):
+                      errors.append(f"{p}:{lineno}: forbidden token in `{line.strip()}`")
+                  if re.match(r"^\s*(?:private\s+|protected\s+)?axiom\b", line):
+                      errors.append(f"{p}:{lineno}: custom axiom declaration `{line.strip()}`")
+          if errors:
+              print("\n".join(errors), file=sys.stderr)
+              sys.exit(1)
+          print(f"Static audit PASS across {len(lean_files)} Lean files: 0 sorry, 0 native_decide, 0 custom axioms.")
+          PY

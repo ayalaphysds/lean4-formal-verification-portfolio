@@ -1,0 +1,10 @@
+name = "lean_portfolio"
+version = "1.0.0"
+defaultTargets = ["LeanPortfolio", "portfolio-audit"]
+
+[[lean_lib]]
+name = "LeanPortfolio"
+
+[[lean_exe]]
+name = "portfolio-audit"
+root = "Main"
